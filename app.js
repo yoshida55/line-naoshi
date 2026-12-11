@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.13（12月12日）';
+const VERSION = 'ver.14（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -288,7 +288,14 @@ document.querySelector('.result_copy').addEventListener('click', async () => {
 
 // 打った文・直した文を消して、まっさらにする
 function clearAll() {
-  if (voiceOn) stopVoice(); // 聞いたままだと、消した文が次の聞き取りで戻ってくる
+  // 聞いている最中なら、聞くのは続ける（ver.14〜・ユーザー「消すを押すと声で入力が消えちゃう」）
+  // ただ、今の聞き取りには消す前の文が残っていて、次の結果で戻ってくるので、捨てて新しく聞き直す
+  const keepVoice = voiceOn;
+  const keepAuto = voiceAuto;
+  if (voiceOn) stopVoice();
+  if (recognition) recognition.abort();
+  recognition = null;
+  voiceSession = null; // 消す前の文の、遅れて届く聞き間違い直しも使わない
   tidyOnEnd = false;
   source.value = '';
   result.value = '';
@@ -296,6 +303,7 @@ function clearAll() {
   modeButtons.forEach((b) => b.classList.remove('is_active'));
   lastMode = null;
   setStatus('');
+  if (keepVoice) startVoice(keepAuto);
 }
 
 document.querySelector('.writer_clear').addEventListener('click', () => {
