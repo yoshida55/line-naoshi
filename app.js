@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.17（12月12日）';
+const VERSION = 'ver.18（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -298,6 +298,8 @@ function clearAll() {
   }
   voiceBefore = '';
   talkHistory = [];
+  typeStarts = [0];
+  lastTypeValue = '';
   renderTalk(voiceOn ? voiceSession : null);
   tidyOnEnd = false;
   source.value = '';
@@ -459,7 +461,40 @@ function sessionLines(session) {
 }
 
 function renderTalk(session) {
-  const lines = [...talkHistory, ...sessionLines(session)];
+  drawTalk([...talkHistory, ...sessionLines(session)]);
+}
+
+// キーボード（Gboard のマイク）で入った文も、会話の表示に出す（ver.18〜）
+// Gboard の聞き取りは Chrome の聞き取りより正しく出やすい。文は入力欄に直接入るので、入力欄の変化から行を作る
+// 1.2秒あいてから足された文を、新しい行として扱う（Gboard は話の区切りで少し止まる）
+const TYPE_GAP = 1200;
+let typeStarts = [0]; // 入力欄の中で、各行が始まる位置
+let lastTypeAt = 0;
+let lastTypeValue = '';
+
+function renderTyped() {
+  const now = source.value;
+  typeStarts = typeStarts.filter((s, i) => i === 0 || s < now.length);
+  drawTalk(typeStarts
+    .map((s, i) => now.slice(s, typeStarts[i + 1] ?? now.length))
+    .flatMap((t) => t.split('\n'))
+    .map((t) => t.trim())
+    .filter(Boolean));
+}
+
+source.addEventListener('input', () => {
+  const prev = lastTypeValue;
+  const now = source.value;
+  let same = 0; // 前の文と同じ所の長さ（ここから先が、新しく入った文）
+  while (same < prev.length && same < now.length && prev[same] === now[same]) same++;
+  const last = typeStarts[typeStarts.length - 1];
+  if (Date.now() - lastTypeAt > TYPE_GAP && same > last && now.length > same && same === prev.length) typeStarts.push(same);
+  lastTypeAt = Date.now();
+  lastTypeValue = now;
+  renderTyped();
+});
+
+function drawTalk(lines) {
   talk.hidden = !lines.length;
   talkList.replaceChildren(...lines.map((t, i) => {
     const item = document.createElement('p');
