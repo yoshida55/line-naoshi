@@ -2,12 +2,13 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.12（11月25日）';
+const VERSION = 'ver.13（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
 const MODEL_STORE = 'naoshi_model'; // 空なら gemini-flash-latest（いつも新しい flash を指す名前）
 const AUTO_VOICE_STORE = 'naoshi_auto_voice'; // '1' なら、開いたらすぐ声で聞く（ver.10〜）
+const VOICE_FIX_STORE = 'naoshi_voice_fix'; // '0' なら、1文ごとの聞き間違い直しをしない（ver.13〜。空ならする）
 
 // どの直し方でも守ってほしいこと
 // 直しすぎない（2026-11-25「加工しすぎ」「変えすぎは、おれじゃないみたい」）。書いた人の文のまま、要る所だけ変える
@@ -417,6 +418,63 @@ function tidyVoice(before, doneMessage = '') {
   tidying = job;
 }
 
+// 1文ごとの聞き間違い直し（ver.13〜）
+// 耳の聞こえない人と話すためのツールなので、話している途中の文は、今までどおりその場で出す
+// Chrome が「ここで1文おわり」と決めた文（isFinal）だけを、前の文の流れと一緒に Gemini に送り、同じ所に差しかえる
+// 2026-12-12 ユーザー「録音してから文字にすると、リアルタイムで話が通りづらい」→ その場で出す形は変えない
+const FIX_SYSTEM = `あなたは、声の入力の聞き間違いを直す係です。耳の聞こえない人との会話で、話した言葉をその場で文字にしています。
+決まり：
+- 返すのは、直した「今の文」だけ。前置き・説明・かぎかっこは付けない
+- 直すのは、聞き間違い（同じ音・似た音の別の言葉）と、変換の間違いだけ。前の文の流れから、一番自然な言葉にする
+- 言い回し・語尾・長さは変えない。言っていないことは足さない
+- 句読点は足さない（元の文に無ければ付けない）
+- 直す所が無ければ、今の文をそのまま返す`;
+const FIX_CONTEXT = 200; // 流れとして一緒に送る、前の文の字数
+let voiceSession = null; // いま動いている聞き取りの記録（listen のたびに新しくなる）
+
+function voiceFixOn() {
+  return localStorage.getItem(VOICE_FIX_STORE) !== '0' && !!localStorage.getItem(KEY_STORE);
+}
+
+// 聞き取りの記録から、入力欄の文を作り直す（直った文は、直った方を使う）
+function renderVoice(session) {
+  source.value = session.base + session.lead + session.results.map((r, i) => session.fixed[i] ?? r.text).join('');
+}
+
+// 1文を直してもらい、差しかえる
+async function fixSegment(session, index, original) {
+  const plain = original.trim();
+  if (plain.length < 2) return;
+  const before = source.value;
+  const at = before.lastIndexOf(original);
+  const context = (at >= 0 ? before.slice(0, at) : session.base).slice(-FIX_CONTEXT);
+  let fixed;
+  try {
+    fixed = (await askGemini(localStorage.getItem(KEY_STORE),
+      `前の文（流れを知るためだけ。直さない）：\n${context || '（なし）'}\n\n今の文：\n${plain}`, 0.1, FIX_SYSTEM)).trim();
+  } catch {
+    return; // 直せなかったときは、聞き取ったままにする（会話を止めない）
+  }
+  // 長さが大きく変わったら、直しすぎなので使わない
+  if (!fixed || fixed === plain || Math.abs(fixed.length - plain.length) > Math.max(4, plain.length * 0.4)) return;
+  const replaced = original.replace(plain, fixed);
+  if (session === voiceSession) {
+    session.fixed[index] = replaced; // まだ聞いている最中なら、記録を直して作り直す
+    renderVoice(session);
+  } else {
+    // その聞き取りはもう終わっている：入力欄の文と、いま聞いている所の土台を、文字で探して差しかえる
+    const now = source.value;
+    const pos = now.lastIndexOf(original);
+    if (pos < 0) return;
+    source.value = now.slice(0, pos) + replaced + now.slice(pos + original.length);
+    if (voiceSession && voiceSession.base.includes(original)) {
+      const b = voiceSession.base, bp = b.lastIndexOf(original);
+      voiceSession.base = b.slice(0, bp) + replaced + b.slice(bp + original.length);
+    }
+  }
+  if (!status.classList.contains('is_error') && voiceOn) setStatus('🎤 聞いています（聞き間違いを1か所直しました）');
+}
+
 // 聞き取りを1回ぶん始める。Chrome が切ったら onend で、もう一度ここを呼ぶ
 function listen() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -428,11 +486,24 @@ function listen() {
   // まだ何も聞き取れていない聞き取りだけ、前の文が改行で終わっていなければ、改行を1つはさむ
   const lead = base === voiceBefore && base && !base.endsWith('\n') ? '\n' : '';
 
+  const session = { base, lead, results: [], fixed: {}, sent: {} };
+  voiceSession = session;
+
   rec.onresult = (e) => {
     if (rec !== recognition) return; // 捨てた聞き取りの、遅れて届いた結果
     voiceHeard = true;
     lastHeardAt = Date.now();
-    source.value = base + lead + Array.from(e.results).map((r) => r[0].transcript).join('');
+    session.results = Array.from(e.results).map((r) => ({ text: r[0].transcript, final: r.isFinal }));
+    renderVoice(session);
+    // 1文おわった所を、1回だけ直しに出す
+    if (voiceFixOn()) {
+      session.results.forEach((r, i) => {
+        if (r.final && !session.sent[i]) {
+          session.sent[i] = true;
+          fixSegment(session, i, r.text);
+        }
+      });
+    }
   };
   rec.onerror = (e) => {
     // aborted＝自分で止めた／no-speech＝黙っていた（onend で聞き直す）
@@ -448,6 +519,7 @@ function listen() {
   rec.onend = () => {
     if (rec !== recognition) return;
     recognition = null;
+    if (voiceSession === session) voiceSession = null;
     if (!voiceOn) {
       if (tidyOnEnd) {
         tidyOnEnd = false;
@@ -554,6 +626,14 @@ autoVoiceInput.addEventListener('change', () => {
   setStatus(autoVoiceInput.checked ? '次に開いたときから、すぐ聞き始めます' : '開いても、聞き始めないようにしました');
 });
 
+// 設定：1文ごとに聞き間違いを直す（ver.13〜）。押したらすぐ残す
+const voiceFixInput = document.querySelector('#voice_fix');
+voiceFixInput.addEventListener('change', () => {
+  if (voiceFixInput.checked) localStorage.removeItem(VOICE_FIX_STORE);
+  else localStorage.setItem(VOICE_FIX_STORE, '0');
+  setStatus(voiceFixInput.checked ? '声の入力で、1文ごとに聞き間違いを直します' : '聞き間違いは直さず、聞き取ったまま出します');
+});
+
 // 起動したとき
 (function start() {
   document.querySelector('.header_version').textContent = VERSION;
@@ -567,7 +647,8 @@ autoVoiceInput.addEventListener('change', () => {
 
   // 声で入力：この端末の Chrome が音声認識を使えるときだけ出す（下の getReady より先に決める）
   voiceButton.hidden = !(window.SpeechRecognition || window.webkitSpeechRecognition);
-  document.querySelector('.setting_check').hidden = voiceButton.hidden;
+  document.querySelectorAll('.setting_check').forEach((el) => { el.hidden = voiceButton.hidden; });
+  voiceFixInput.checked = localStorage.getItem(VOICE_FIX_STORE) !== '0';
   autoVoiceInput.checked = localStorage.getItem(AUTO_VOICE_STORE) === '1';
   shareButton.hidden = !navigator.share; // 共有の画面が使えない端末では出さない
 
