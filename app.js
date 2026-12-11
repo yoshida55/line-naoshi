@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.16（12月12日）';
+const VERSION = 'ver.17（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -439,6 +439,7 @@ const FIX_SYSTEM = `あなたは、声の入力の聞き間違いを直す係で
 - 言い回し・語尾・長さは変えない。言っていないことは足さない
 - 句読点は足さない（元の文に無ければ付けない）
 - 直す所が無ければ、今の文をそのまま返す`;
+const CLEAR_WORDS = ['消す', '消して', 'けす', 'けして', '決す', '化す']; // 声で消す合図（聞き間違いも少し入れる）
 const FIX_CONTEXT = 200; // 流れとして一緒に送る、前の文の字数
 let voiceSession = null; // いま動いている聞き取りの記録（listen のたびに新しくなる）
 
@@ -531,6 +532,14 @@ function listen() {
     lastHeardAt = Date.now();
     session.results = Array.from(e.results).map((r) => ({ text: r[0].transcript, final: r.isFinal }));
     renderVoice(session);
+    // 「消す」とだけ話したら、消すボタンと同じにする（ver.17〜・ユーザー「消すって言葉出したら、勝手に消す」）
+    // 「電気消す」のような文で消えないよう、1文が「消す」だけのときに限る
+    const said = session.results.slice(session.skip);
+    const last = said[said.length - 1];
+    if (last && last.final && CLEAR_WORDS.includes(last.text.replace(/[\s。、.!！?？]/g, ''))) {
+      clearAll();
+      return;
+    }
     // 1文おわった所を、1回だけ直しに出す
     if (voiceFixOn()) {
       session.results.forEach((r, i) => {
