@@ -81,6 +81,42 @@ textarea {
 }
 
 /* ┌─────────────────────────────────────────┐
+   │ 会話の表示（声の文を相手が読む所）      │
+   └─────────────────────────────────────────┘ */
+.talk {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.talk[hidden] {
+  display: none;
+}
+
+/* 文が増えたら中だけ流れる（画面が下へ伸びない） */
+.talk_list {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+/* 前の文：小さく薄く */
+.talk_item {
+  margin: 0 0 0.25rem;
+  color: color-mix(in srgb, var(--ink) 55%, transparent);
+}
+
+/* 今の文：大きくはっきり */
+.talk_item.is_now {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* ┌─────────────────────────────────────────┐
    │ 打つ所                                  │
    └─────────────────────────────────────────┘ */
 /* 見出しと「消す」を左右に並べる */

@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.15（12月12日）';
+const VERSION = 'ver.16（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -297,6 +297,8 @@ function clearAll() {
     voiceSession.skip = voiceSession.results.length;
   }
   voiceBefore = '';
+  talkHistory = [];
+  renderTalk(voiceOn ? voiceSession : null);
   tidyOnEnd = false;
   source.value = '';
   result.value = '';
@@ -444,8 +446,32 @@ function voiceFixOn() {
   return localStorage.getItem(VOICE_FIX_STORE) !== '0' && !!localStorage.getItem(KEY_STORE);
 }
 
+// 会話の表示（ver.16〜）：声の文を、新しい文は大きく・前の文は小さく薄く上へ積む
+// 2026-12-12 ユーザー「毎回消す必要あるかな？」→ 相手が読み返せるよう残し、いつも最新の文を一番下に大きく出す
+const talk = document.querySelector('.talk');
+const talkList = document.querySelector('.talk_list');
+let talkHistory = []; // 聞き終わった聞き取りの文（「消す」で空になる）
+
+function sessionLines(session) {
+  if (!session) return [];
+  return session.results.slice(session.skip).map((r, k) => (session.fixed[k + session.skip] ?? r.text).trim()).filter(Boolean);
+}
+
+function renderTalk(session) {
+  const lines = [...talkHistory, ...sessionLines(session)];
+  talk.hidden = !lines.length;
+  talkList.replaceChildren(...lines.map((t, i) => {
+    const item = document.createElement('p');
+    item.className = i === lines.length - 1 ? 'talk_item is_now' : 'talk_item';
+    item.textContent = t;
+    return item;
+  }));
+  talkList.scrollTop = talkList.scrollHeight; // いつも最新の文が見える所まで送る
+}
+
 // 聞き取りの記録から、入力欄の文を作り直す（直った文は、直った方を使う）
 function renderVoice(session) {
+  renderTalk(session);
   source.value = session.base + session.lead + session.results.map((r, i) => (i < session.skip ? '' : session.fixed[i] ?? r.text)).join('');
 }
 
@@ -475,6 +501,8 @@ async function fixSegment(session, index, original) {
     const pos = now.lastIndexOf(original);
     if (pos < 0) return;
     source.value = now.slice(0, pos) + replaced + now.slice(pos + original.length);
+    talkHistory = talkHistory.map((t) => (t === original.trim() ? replaced.trim() : t));
+    renderTalk(voiceSession);
     if (voiceSession && voiceSession.base.includes(original)) {
       const b = voiceSession.base, bp = b.lastIndexOf(original);
       voiceSession.base = b.slice(0, bp) + replaced + b.slice(bp + original.length);
@@ -527,6 +555,7 @@ function listen() {
   rec.onend = () => {
     if (rec !== recognition) return;
     recognition = null;
+    talkHistory.push(...sessionLines(session)); // 聞き終わった文を、会話の表示に残す
     if (voiceSession === session) voiceSession = null;
     if (!voiceOn) {
       if (tidyOnEnd) {
