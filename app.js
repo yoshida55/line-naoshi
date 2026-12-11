@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.14（12月12日）';
+const VERSION = 'ver.15（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -288,22 +288,22 @@ document.querySelector('.result_copy').addEventListener('click', async () => {
 
 // 打った文・直した文を消して、まっさらにする
 function clearAll() {
-  // 聞いている最中なら、聞くのは続ける（ver.14〜・ユーザー「消すを押すと声で入力が消えちゃう」）
-  // ただ、今の聞き取りには消す前の文が残っていて、次の結果で戻ってくるので、捨てて新しく聞き直す
-  const keepVoice = voiceOn;
-  const keepAuto = voiceAuto;
-  if (voiceOn) stopVoice();
-  if (recognition) recognition.abort();
-  recognition = null;
-  voiceSession = null; // 消す前の文の、遅れて届く聞き間違い直しも使わない
+  // 聞いている最中なら、聞くのは止めずに続ける（ver.14〜・ユーザー「消すを押すと声で入力が消えちゃう」）
+  // ver.14 は聞き取りを捨てて新しく始めたが、スマホでは新しい聞き取りが文字を出さなかった（マイクを放しきれない）
+  // だから ver.15 から、今の聞き取りはそのまま使い、消す前に聞いた分（数えておいた所まで）を画面に出さない
+  if (voiceOn && voiceSession) {
+    voiceSession.base = '';
+    voiceSession.lead = '';
+    voiceSession.skip = voiceSession.results.length;
+  }
+  voiceBefore = '';
   tidyOnEnd = false;
   source.value = '';
   result.value = '';
   showChoices([]);
   modeButtons.forEach((b) => b.classList.remove('is_active'));
   lastMode = null;
-  setStatus('');
-  if (keepVoice) startVoice(keepAuto);
+  setStatus(voiceOn ? '🎤 聞いています。話し終わったら、もう一度押してください' : '');
 }
 
 document.querySelector('.writer_clear').addEventListener('click', () => {
@@ -446,7 +446,7 @@ function voiceFixOn() {
 
 // 聞き取りの記録から、入力欄の文を作り直す（直った文は、直った方を使う）
 function renderVoice(session) {
-  source.value = session.base + session.lead + session.results.map((r, i) => session.fixed[i] ?? r.text).join('');
+  source.value = session.base + session.lead + session.results.map((r, i) => (i < session.skip ? '' : session.fixed[i] ?? r.text)).join('');
 }
 
 // 1文を直してもらい、差しかえる
@@ -494,7 +494,7 @@ function listen() {
   // まだ何も聞き取れていない聞き取りだけ、前の文が改行で終わっていなければ、改行を1つはさむ
   const lead = base === voiceBefore && base && !base.endsWith('\n') ? '\n' : '';
 
-  const session = { base, lead, results: [], fixed: {}, sent: {} };
+  const session = { base, lead, results: [], fixed: {}, sent: {}, skip: 0 }; // skip＝「消す」の前に聞いた分の数（画面に出さない）
   voiceSession = session;
 
   rec.onresult = (e) => {
@@ -506,7 +506,7 @@ function listen() {
     // 1文おわった所を、1回だけ直しに出す
     if (voiceFixOn()) {
       session.results.forEach((r, i) => {
-        if (r.final && !session.sent[i]) {
+        if (r.final && !session.sent[i] && i >= session.skip) {
           session.sent[i] = true;
           fixSegment(session, i, r.text);
         }
