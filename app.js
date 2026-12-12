@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.18（12月12日）';
+const VERSION = 'ver.19（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -245,15 +245,7 @@ document.querySelector('.result_retry').addEventListener('click', () => {
   rewrite(lastMode, true);
 });
 
-// LINE が用意している入口。開くと、送る相手を選ぶ画面になる
-document.querySelector('.result_send').addEventListener('click', () => {
-  const text = textToSend();
-  if (!text) {
-    setStatus('送る文がありません', true);
-    return;
-  }
-  location.href = 'https://line.me/R/share?text=' + encodeURIComponent(text);
-});
+// 「LINEで送る」ボタンは 2026-12-12 に消した（ユーザー「LINE送れないようにして」「ボタン消して」）
 
 // Android の共有画面を開く（ver.11〜・ユーザー「送り先はだいたい決まっている。アイコンを押せば送れない？」）
 // 共有画面の上の段には、よく送る相手のアイコンが並ぶ（どの相手を出すかは Android が決める）

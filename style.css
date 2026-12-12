@@ -239,12 +239,6 @@ textarea {
   margin-top: 0.75rem;
 }
 
-.result_send {
-  background: var(--accent);
-  color: #fff;
-  font-weight: 700;
-}
-
 .result_share {
   font-weight: 700;
 }
