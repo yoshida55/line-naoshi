@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.21（12月12日）';
+const VERSION = 'ver.22（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -246,6 +246,7 @@ function clearAll() {
   }
   voiceBefore = '';
   talkHistory = [];
+  talkForceNew = true;
   typeStarts = [0];
   lastTypeValue = '';
   renderTalk(voiceOn ? voiceSession : null);
@@ -403,19 +404,47 @@ const talk = document.querySelector('.talk');
 const talkList = document.querySelector('.talk_list');
 let talkHistory = []; // 聞き終わった聞き取りの文（「消す」で空になる）
 
-function sessionLines(session) {
-  if (!session) return [];
-  return session.results.slice(session.skip).map((r, k) => (session.fixed[k + session.skip] ?? r.text).trim()).filter(Boolean);
+// 行を分けるのは、2.5秒以上だまったあとだけ（ver.22〜）
+// ver.21 までは、聞き取りが1文と決めるたびに行を分けたので、話している途中で行が変わった
+// 2026-12-12 ユーザー「文字になるタイミングが早すぎて、話してる間に次の文章更新するのが早すぎる」
+const TALK_GAP = 2500;
+let talkForceNew = true; // 次の文は、必ず新しい行から（🎤 を押したとき・消したとき）
+
+// 聞き取りの文を、行にまとめる。join＝最初の行を、前の聞き取りの最後の行につなげるか
+function sessionGroups(session) {
+  const groups = [];
+  let join = false;
+  if (!session) return { groups, join };
+  for (let i = session.skip; i < session.results.length; i++) {
+    const text = (session.fixed[i] ?? session.results[i].text).trim();
+    if (!text) continue;
+    if (!groups.length) {
+      join = !session.newLine[i];
+      groups.push(text);
+    } else if (session.newLine[i]) groups.push(text);
+    else groups[groups.length - 1] += text;
+  }
+  return { groups, join };
+}
+
+function mergeLines(list, session) {
+  const { groups, join } = sessionGroups(session);
+  const lines = [...list];
+  groups.forEach((g, k) => {
+    if (k === 0 && join && lines.length) lines[lines.length - 1] += g;
+    else lines.push(g);
+  });
+  return lines;
 }
 
 function renderTalk(session) {
-  drawTalk([...talkHistory, ...sessionLines(session)]);
+  drawTalk(mergeLines(talkHistory, session));
 }
 
 // キーボード（Gboard のマイク）で入った文も、会話の表示に出す（ver.18〜）
 // Gboard の聞き取りは Chrome の聞き取りより正しく出やすい。文は入力欄に直接入るので、入力欄の変化から行を作る
 // 1.2秒あいてから足された文を、新しい行として扱う（Gboard は話の区切りで少し止まる）
-const TYPE_GAP = 1200;
+const TYPE_GAP = TALK_GAP; // ver.21 までは 1.2秒で、話している途中で行が分かれた
 let typeStarts = [0]; // 入力欄の中で、各行が始まる位置
 let lastTypeAt = 0;
 let lastTypeValue = '';
@@ -485,7 +514,7 @@ async function fixSegment(session, index, original) {
     const pos = now.lastIndexOf(original);
     if (pos < 0) return;
     source.value = now.slice(0, pos) + replaced + now.slice(pos + original.length);
-    talkHistory = talkHistory.map((t) => (t === original.trim() ? replaced.trim() : t));
+    talkHistory = talkHistory.map((t) => (t.includes(original.trim()) ? t.replace(original.trim(), replaced.trim()) : t));
     renderTalk(voiceSession);
     if (voiceSession && voiceSession.base.includes(original)) {
       const b = voiceSession.base, bp = b.lastIndexOf(original);
@@ -506,14 +535,20 @@ function listen() {
   // まだ何も聞き取れていない聞き取りだけ、前の文が改行で終わっていなければ、改行を1つはさむ
   const lead = base === voiceBefore && base && !base.endsWith('\n') ? '\n' : '';
 
-  const session = { base, lead, results: [], fixed: {}, sent: {}, skip: 0 }; // skip＝「消す」の前に聞いた分の数（画面に出さない）
+  const session = { base, lead, results: [], fixed: {}, sent: {}, skip: 0, seen: 0, newLine: {} }; // skip＝「消す」の前に聞いた分の数（画面に出さない）
   voiceSession = session;
 
   rec.onresult = (e) => {
     if (rec !== recognition) return; // 捨てた聞き取りの、遅れて届いた結果
     voiceHeard = true;
+    const gap = Date.now() - lastHeardAt; // 前に聞き取れてから、だまっていた長さ
     lastHeardAt = Date.now();
     session.results = Array.from(e.results).map((r) => ({ text: r[0].transcript, final: r.isFinal }));
+    for (let i = session.seen; i < session.results.length; i++) {
+      session.newLine[i] = talkForceNew || (i === session.seen && gap > TALK_GAP);
+      talkForceNew = false;
+    }
+    session.seen = Math.max(session.seen, session.results.length);
     renderVoice(session);
     // 「消す」とだけ話したら、消すボタンと同じにする（ver.17〜・ユーザー「消すって言葉出したら、勝手に消す」）
     // 「電気消す」のような文で消えないよう、1文が「消す」だけのときに限る
@@ -547,7 +582,7 @@ function listen() {
   rec.onend = () => {
     if (rec !== recognition) return;
     recognition = null;
-    talkHistory.push(...sessionLines(session)); // 聞き終わった文を、会話の表示に残す
+    talkHistory = mergeLines(talkHistory, session); // 聞き終わった文を、会話の表示に残す
     if (voiceSession === session) voiceSession = null;
     if (!voiceOn) {
       if (tidyOnEnd) {
@@ -594,6 +629,7 @@ function startVoice(auto = false) {
   tidyOnEnd = false;
   voiceBefore = source.value;
   lastHeardAt = Date.now();
+  talkForceNew = true;
   voiceButton.classList.add('is_active');
   voiceButton.textContent = '聞いています…（押すと止まる）';
   // 何も起きないように見えないよう、聞いていることと止まった理由を、いつも画面に出す（ver.6〜）
