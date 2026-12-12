@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.22（12月12日）';
+const VERSION = 'ver.23（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -669,13 +669,11 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) clearIfReopened();
 });
 
-// 設定：鍵を保存
-document.querySelector('.setting_save').addEventListener('click', () => {
+// 設定：鍵を保存。保存ボタンは 2026-12-12 に消した（ユーザー「APIキーの入力ボックスだけでいい」）
+// 入れ終わったとき（欄を離れた・改行を押した）に、そのまま保存する
+keyInput.addEventListener('change', () => {
   const v = keyInput.value.trim();
-  if (!v) {
-    setStatus('鍵が空です', true);
-    return;
-  }
+  if (!v) return;
   localStorage.setItem(KEY_STORE, v);
   keyInput.value = '';
   keyInput.placeholder = '保存済み（変えるときだけ入れる）';
@@ -683,21 +681,7 @@ document.querySelector('.setting_save').addEventListener('click', () => {
   setStatus('鍵を保存しました');
 });
 
-// 設定：開いたらすぐ声で聞く（ver.10〜）。押したらすぐ残す
-const autoVoiceInput = document.querySelector('#auto_voice');
-autoVoiceInput.addEventListener('change', () => {
-  if (autoVoiceInput.checked) localStorage.setItem(AUTO_VOICE_STORE, '1');
-  else localStorage.removeItem(AUTO_VOICE_STORE);
-  setStatus(autoVoiceInput.checked ? '次に開いたときから、すぐ聞き始めます' : '開いても、聞き始めないようにしました');
-});
-
-// 設定：1文ごとに聞き間違いを直す（ver.13〜）。押したらすぐ残す
-const voiceFixInput = document.querySelector('#voice_fix');
-voiceFixInput.addEventListener('change', () => {
-  if (voiceFixInput.checked) localStorage.removeItem(VOICE_FIX_STORE);
-  else localStorage.setItem(VOICE_FIX_STORE, '0');
-  setStatus(voiceFixInput.checked ? '声の入力で、1文ごとに聞き間違いを直します' : '聞き間違いは直さず、聞き取ったまま出します');
-});
+// 設定のチェックボックス2つ（開いたらすぐ聞く・聞き間違い直し）は 2026-12-12 に消した（ユーザー「いらない」）。前に選んだ内容は、そのまま効く
 
 // 起動したとき
 (function start() {
@@ -712,9 +696,6 @@ voiceFixInput.addEventListener('change', () => {
 
   // 声で入力：この端末の Chrome が音声認識を使えるときだけ出す（下の getReady より先に決める）
   voiceButton.hidden = !(window.SpeechRecognition || window.webkitSpeechRecognition);
-  document.querySelectorAll('.setting_check').forEach((el) => { el.hidden = voiceButton.hidden; });
-  voiceFixInput.checked = localStorage.getItem(VOICE_FIX_STORE) !== '0';
-  autoVoiceInput.checked = localStorage.getItem(AUTO_VOICE_STORE) === '1';
 
   if (shared.length) {
     source.value = [...new Set(shared)].join('\n');
