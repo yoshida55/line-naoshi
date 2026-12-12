@@ -70,9 +70,39 @@ textarea {
   margin: 0;
 }
 
+/* 名前：虹色が流れる太い字（2026-12-12 ユーザー「話すっちにタイトル変えて、派手に」） */
 .header_title {
-  color: var(--accent);
-  font-weight: 700;
+  background: linear-gradient(90deg, #ff3d7f, #ff9a2e, #ffd31a, #2ed47a, #2e9bff, #a14dff, #ff3d7f);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 2.25rem;
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  animation: title_flow 4s linear infinite, title_pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* 色がゆっくり横へ流れる */
+@keyframes title_flow {
+  to {
+    background-position: 200% center;
+  }
+}
+
+/* 開いたとき、1回だけぽんと出る */
+@keyframes title_pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header_title {
+    animation: none;
+  }
 }
 
 .header_version {

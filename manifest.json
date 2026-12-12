@@ -1,7 +1,7 @@
 {
-  "name": "文章なおし",
-  "short_name": "文章なおし",
-  "description": "打った文を Gemini に直してもらい、LINE で送る",
+  "name": "話すっち",
+  "short_name": "話すっち",
+  "description": "話した言葉を大きく見せ、Gemini で直す",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -9,12 +9,26 @@
   "theme_color": "#2e5e4e",
   "lang": "ja",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ],
   "share_target": {
     "action": "./",
     "method": "GET",
-    "params": { "title": "title", "text": "text", "url": "url" }
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
   }
 }
