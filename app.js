@@ -2,7 +2,7 @@
 // 鍵はこの端末の localStorage にだけ置く（外へは Gemini に送るときのヘッダーだけ）
 
 // 直して公開するたびに1つ上げる。画面の右上に出る
-const VERSION = 'ver.19（12月12日）';
+const VERSION = 'ver.20（12月12日）';
 
 const KEY_STORE = 'naoshi_api_key';
 const DRAFT_STORE = 'naoshi_draft'; // ver.3 まで打ちかけの文を残していた所。今は起動のたびに消すだけ
@@ -230,53 +230,9 @@ async function rewrite(mode, again = false) {
   }
 }
 
-// 送る文：直した文があればそれ、無ければ元の文
-function textToSend() {
-  return result.value.trim() || source.value.trim();
-}
-
 modeButtons.forEach((b) => b.addEventListener('click', () => rewrite(b.dataset.mode)));
 
-document.querySelector('.result_retry').addEventListener('click', () => {
-  if (!lastMode) {
-    setStatus('先に、直し方のボタンを押してください', true);
-    return;
-  }
-  rewrite(lastMode, true);
-});
-
-// 「LINEで送る」ボタンは 2026-12-12 に消した（ユーザー「LINE送れないようにして」「ボタン消して」）
-
-// Android の共有画面を開く（ver.11〜・ユーザー「送り先はだいたい決まっている。アイコンを押せば送れない？」）
-// 共有画面の上の段には、よく送る相手のアイコンが並ぶ（どの相手を出すかは Android が決める）
-// 押すと、その人あての LINE が開く。最後の「送信」は LINE で押す（LINE は、ほかのアプリが個人あてに送ることを許していない）
-const shareButton = document.querySelector('.result_share');
-shareButton.addEventListener('click', async () => {
-  const text = textToSend();
-  if (!text) {
-    setStatus('送る文がありません', true);
-    return;
-  }
-  try {
-    await navigator.share({ text });
-  } catch (e) {
-    if (e.name !== 'AbortError') setStatus('共有の画面を開けませんでした：' + e.message, true); // AbortError＝自分で閉じた
-  }
-});
-
-document.querySelector('.result_copy').addEventListener('click', async () => {
-  const text = textToSend();
-  if (!text) {
-    setStatus('コピーする文がありません', true);
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    setStatus('コピーしました');
-  } catch {
-    setStatus('コピーできませんでした。文を長押ししてコピーしてください', true);
-  }
-});
+// 「LINEで送る」「共有で送る」「コピー」「もう一回」のボタンは 2026-12-12 に消した（ユーザー「LINE送れないようにして」「削除していいよ」）
 
 // 打った文・直した文を消して、まっさらにする
 function clearAll() {
@@ -723,7 +679,6 @@ voiceFixInput.addEventListener('change', () => {
   document.querySelectorAll('.setting_check').forEach((el) => { el.hidden = voiceButton.hidden; });
   voiceFixInput.checked = localStorage.getItem(VOICE_FIX_STORE) !== '0';
   autoVoiceInput.checked = localStorage.getItem(AUTO_VOICE_STORE) === '1';
-  shareButton.hidden = !navigator.share; // 共有の画面が使えない端末では出さない
 
   if (shared.length) {
     source.value = [...new Set(shared)].join('\n');

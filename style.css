@@ -232,17 +232,6 @@ textarea {
   box-shadow: inset .3rem 0 0 var(--accent);
 }
 
-.result_inner {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.625rem;
-  margin-top: 0.75rem;
-}
-
-.result_share {
-  font-weight: 700;
-}
-
 /* ┌─────────────────────────────────────────┐
    │ 設定                                    │
    └─────────────────────────────────────────┘ */
